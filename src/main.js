@@ -1,0 +1,43 @@
+import * as THREE from 'three';
+import './style.css';
+
+const app=document.querySelector('#app');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8ca8bd);scene.fog=new THREE.Fog(0x8ca8bd,24,75);
+const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.1,120);camera.position.set(0,1.7,8);
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;app.prepend(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9edff,0x405060,2));const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(-8,16,7);scene.add(sun);
+const mat=(c,r=.8)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(90,90),mat(0x53616a));floor.rotation.x=-Math.PI/2;floor.position.y=-.08;scene.add(floor);
+const grid=new THREE.GridHelper(90,45,0x9bb0b8,0x72858e);grid.position.y=-.06;scene.add(grid);
+const wallMat=mat(0x34495b),accent=mat(0x19b9d2),crateMat=mat(0x697c89);
+function box(x,y,z,sx,sy,sz,m){const o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);scene.add(o);return o}
+for(let i=-1;i<=1;i++){box(i*13,2,-22,1,4,1,wallMat);box(i*13,2,22,1,4,1,wallMat)}
+box(0,2,-22,40,4,.8,wallMat);box(0,2,22,40,4,.8,wallMat);box(-20,2,0,.8,4,44,wallMat);box(20,2,0,.8,4,44,wallMat);
+for(const [x,z] of [[-10,-10],[10,-10],[-10,10],[10,10],[0,-14],[0,14]]){box(x,.9,z,3,1.8,3,crateMat);box(x,1.84,z,3.05,.08,3.05,accent)}
+const player={pos:new THREE.Vector3(0,1.7,8),yaw:0,pitch:0,hp:100,ammo:30,reserve:90,kills:0,alive:true};
+const bots=[];const botColors=[0xff596b,0xffb347,0xc17cff,0x54d6a2,0xff79c6];
+function makeBot(i){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(.72,1.05,.48),mat(botColors[i]));body.position.y=.85;g.add(body);const head=new THREE.Mesh(new THREE.BoxGeometry(.48,.42,.45),mat(0xd7e0e8));head.position.y=1.6;g.add(head);const visor=new THREE.Mesh(new THREE.BoxGeometry(.36,.12,.04),mat(0x17232d));visor.position.set(0,1.62,-.24);g.add(visor);const legs=new THREE.Mesh(new THREE.BoxGeometry(.58,.55,.42),mat(0x253747));legs.position.y=.27;g.add(legs);g.position.set((Math.random()-.5)*28,0,(Math.random()-.5)*28-3);scene.add(g);return {group:g,hp:100,alive:true,fire:Math.random()*2,phase:Math.random()*6}}
+for(let i=0;i<5;i++)bots.push(makeBot(i));
+const hud={health:document.querySelector('#health'),ammo:document.querySelector('#ammo'),score:document.querySelector('#score'),message:document.querySelector('#message'),hit:document.querySelector('#hitmarker')};
+function updateHud(){hud.health.textContent='HP '+Math.max(0,Math.ceil(player.hp));hud.ammo.textContent='AMMO '+player.ammo+' / '+player.reserve;hud.score.textContent=player.kills+' KILLS'}
+let playing=false,locked=false,last=performance.now(),fireCooldown=0,reloadTimer=0,damageFlash=0;
+const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyR')reload();if(e.code==='Space')jump()});addEventListener('keyup',e=>keys[e.code]=false);
+function requestLock(){if(matchMedia('(pointer:fine)').matches)renderer.domElement.requestPointerLock?.()}
+document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===renderer.domElement);
+addEventListener('mousemove',e=>{if(playing&&locked){player.yaw-=e.movementX*.0022;player.pitch=Math.max(-1.25,Math.min(1.25,player.pitch-e.movementY*.0022))}});
+let dragging=false,lastX=0,lastY=0;renderer.domElement.addEventListener('pointerdown',e=>{if(!playing)return;if(e.pointerType==='touch'){dragging=true;lastX=e.clientX;lastY=e.clientY}});addEventListener('pointermove',e=>{if(dragging&&playing){player.yaw-=(e.clientX-lastX)*.006;player.pitch=Math.max(-1.2,Math.min(1.2,player.pitch-(e.clientY-lastY)*.006));lastX=e.clientX;lastY=e.clientY}});addEventListener('pointerup',()=>dragging=false);
+let velocityY=0,onGround=true;
+function jump(){if(onGround&&playing){velocityY=6.5;onGround=false}}
+const raycaster=new THREE.Raycaster();
+function shoot(){if(!playing||!player.alive||fireCooldown>0||reloadTimer>0)return;if(player.ammo<=0){reload();return}player.ammo--;fireCooldown=.14;updateHud();raycaster.setFromCamera(new THREE.Vector2(0,0),camera);const targets=bots.filter(b=>b.alive).flatMap(b=>b.group.children);const hits=raycaster.intersectObjects(targets,false);if(hits.length){const bot=bots.find(b=>b.alive&&b.group.children.includes(hits[0].object));if(bot){bot.hp-=34;hud.hit.classList.add('show');setTimeout(()=>hud.hit.classList.remove('show'),90);if(bot.hp<=0){bot.alive=false;bot.group.visible=false;player.kills++;updateHud();if(player.kills===5)finish(true)}}}}
+function reload(){if(!playing||reloadTimer>0||player.ammo===30||player.reserve<=0)return;reloadTimer=1.25;hud.message.textContent='RELOADING';setTimeout(()=>{const n=Math.min(30-player.ammo,player.reserve);player.ammo+=n;player.reserve-=n;reloadTimer=0;hud.message.textContent='ELIMINATE THE BOTS';updateHud()},1250)}
+function finish(win){playing=false;document.exitPointerLock?.();document.querySelector('#end-screen').classList.remove('hidden');document.querySelector('#result').textContent=win?'All five bots eliminated. Arena secured!':'You were eliminated. Kills: '+player.kills+'/5'}
+function start(){player.pos.set(0,1.7,8);player.yaw=0;player.pitch=0;player.hp=100;player.ammo=30;player.reserve=90;player.kills=0;player.alive=true;player.pos.y=1.7;velocityY=0;onGround=true;bots.forEach((b,i)=>{b.hp=100;b.alive=true;b.group.visible=true;b.group.position.set((Math.random()-.5)*28,0,(Math.random()-.5)*28-3)});updateHud();playing=true;document.querySelector('#start-screen').classList.add('hidden');document.querySelector('#end-screen').classList.add('hidden');hud.message.textContent='ELIMINATE THE BOTS';requestLock()}
+document.querySelector('#start').onclick=start;document.querySelector('#again').onclick=start;document.querySelector('#fire').addEventListener('pointerdown',e=>{e.preventDefault();shoot()});document.querySelector('#jump').onclick=jump;document.querySelector('#reload').onclick=reload;renderer.domElement.addEventListener('click',()=>{if(playing&&!matchMedia('(pointer:coarse)').matches){requestLock();shoot()}});
+const joy=document.querySelector('#joystick'),stick=document.querySelector('#stick');let joyX=0,joyY=0,joyActive=false;joy.addEventListener('pointerdown',e=>{joyActive=true;joy.setPointerCapture(e.pointerId);moveJoy(e)});joy.addEventListener('pointermove',e=>{if(joyActive)moveJoy(e)});function moveJoy(e){const r=joy.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),d=Math.min(42,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);joyX=Math.cos(a)*d/42;joyY=Math.sin(a)*d/42;stick.style.transform='translate('+joyX*42+'px,'+joyY*42+'px)'}function resetJoy(){joyActive=false;joyX=joyY=0;stick.style.transform=''}joy.addEventListener('pointerup',resetJoy);joy.addEventListener('pointercancel',resetJoy);
+function update(dt){if(!playing)return;fireCooldown=Math.max(0,fireCooldown-dt);const forward=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joyY;const side=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joyX;const dir=new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw)),right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));player.pos.addScaledVector(dir,forward*9*dt);player.pos.addScaledVector(right,side*9*dt);player.pos.x=THREE.MathUtils.clamp(player.pos.x,-18.5,18.5);player.pos.z=THREE.MathUtils.clamp(player.pos.z,-20,20);if(!onGround){player.pos.y+=velocityY*dt;velocityY-=17*dt;if(player.pos.y<=1.7){player.pos.y=1.7;velocityY=0;onGround=true}}camera.position.copy(player.pos);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;
+for(const b of bots){if(!b.alive)continue;const p=b.group.position,dx=player.pos.x-p.x,dz=player.pos.z-p.z,dist=Math.hypot(dx,dz);b.phase+=dt;if(dist>5){p.x+=dx/dist*2.1*dt;p.z+=dz/dist*2.1*dt}b.group.rotation.y=Math.atan2(-dx,-dz);b.fire-=dt;if(dist<19&&b.fire<=0){b.fire=1.15+Math.random()*1.1;if(Math.random()<.48){player.hp-=7;updateHud();if(player.hp<=0){player.alive=false;finish(false)}}}}
+}
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.04,(now-last)/1000);last=now;update(dt);renderer.render(scene,camera)}requestAnimationFrame(loop);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+updateHud();
