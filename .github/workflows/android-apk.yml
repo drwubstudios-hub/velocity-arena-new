@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - name: Build debug APK
-        run: cd android && gradle assembleDebug
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
